@@ -13,9 +13,9 @@ export class PrismaService
     const adapter = new PrismaMariaDb({
       host: 'localhost',
       port: 3306,
-      user: 'test',
+      user: 'trade',
       password: '123456',
-      database: 'test'
+      database: 'trade'
     });
     super({ adapter });
   }
