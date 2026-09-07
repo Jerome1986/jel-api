@@ -11,13 +11,68 @@ datasource db {
   provider = "mysql"
 }
 
+/// ========================= 枚举 =========================
+
 enum Role {
   ADMIN // 超级管理员
   MANAGER // 店长
   STAFF // 客服
 }
 
-/// 用户表
+/// 用户角色
+enum userRole {
+  USER // 普通用户
+  MANAGER // 店长
+  PLATFORM // 平台
+}
+
+/// 通用激活/禁用状态
+enum CommonStatus {
+  ACTIVE
+  INACTIVE
+}
+
+/// 积分流水进出类型
+enum PointsFlowType {
+  INCOME
+  EXPENSE
+}
+
+/// 商品订单状态
+enum OrderStatus {
+  PENDING
+  PAID
+  SHIPPED
+  COMPLETED
+  CANCELLED
+  PROCESSING
+  REFUNDED
+}
+
+/// 商品可见范围
+enum ProductShowType {
+  USER
+  MANAGER
+  VIP
+  BOTH
+}
+
+/// 热门 'ENABLE' | 'DISABLE'
+enum ProductHotType {
+  ENABLE
+  DISABLE
+}
+
+/// 订单支付方式
+enum PaymentMethod {
+  wechat
+  alipay
+  balance
+}
+
+/// ========================= 数据表 =========================
+
+/// 管理员
 model Admin {
   id        Int      @id @default(autoincrement())
   username  String   @unique
@@ -26,4 +81,206 @@ model Admin {
   status    Boolean  @default(true)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("admin")
+}
+
+/// 用户表
+model User {
+  /// 唯一标识
+  id             String       @id @default(cuid())
+  /// 微信的用户标识id
+  openid         String?      @unique
+  /// 用户昵称
+  nickname       String?
+  /// 用户头像
+  avatarUrl      String?      @map("avatar_url")
+  /// 用户手机号码
+  mobile         String       @unique
+  /// 性别 0-未知 1-男 2-女
+  gender         Int          @default(0)
+  /// 用户角色 - user普通用户 vip会员 manager店长
+  role           userRole     @default(USER)
+  /// 用户归属--门店
+  storeId        String?      @map("store_id")
+  /// 注册时间
+  createdAt      DateTime     @default(now()) @map("created_at")
+  /// 更新时间
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  /// 账号状态 - active激活 inactive未激活
+  status         CommonStatus @default(ACTIVE)
+  /// 邀请码
+  referralCode   String       @unique @map("referral_code")
+  /// 上级的ID
+  inviterId      String?      @map("inviter_id")
+  /// 邀请码图片链接
+  myCodeUrl      String?      @map("my_code_url")
+  /// 平台积分
+  score          Int          @default(0)
+  /// 更新头像的时间
+  avatarUpdateAt DateTime?    @updatedAt @map("avatar_update_at")
+
+  /// ============= 关系 =============
+
+  inviter  User?  @relation("UserInviter", fields: [inviterId], references: [id])
+  invitees User[] @relation("UserInviter")
+
+  /// 用户积分流水表
+  pointsFlows PointsFlow[]
+
+  /// 商品订单
+  orders Order[]
+
+  @@index([mobile])
+  @@index([inviterId])
+  @@index([referralCode])
+  @@map("user") // 数据库表名
+}
+
+// 商品分类
+model Category {
+  id       Int    @id @default(autoincrement()) @db.UnsignedInt
+  /// 分类名称
+  name     String
+  /// 父级ID（可选）
+  parentId Int?   @map("parent_id") @db.UnsignedInt
+  sort     Int?   @default(0)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  /// 关联
+  products Product[]
+
+  @@map("category")
+}
+
+// 商品表
+model Product {
+  id      Int             @id @default(autoincrement()) @db.UnsignedInt
+  name    String          @db.Char(255) // 商品名称
+  skuNo   String          @unique // 商品货号（唯一）
+  dec     String? // 描述
+  cover   String // 封面图
+  lookNum Int             @default(0) // 浏览量
+  status  CommonStatus    @default(ACTIVE)
+  /// 热门 'ENABLE' | 'DISABLE'
+  hot     ProductHotType  @default(DISABLE)
+  type    ProductShowType @default(BOTH)
+
+  price Decimal @default("0.00") @db.Decimal(9, 2)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  /// 挂叶子节点
+  categoryId   Int     @db.UnsignedInt
+  categoryName String?
+
+  category Category @relation(fields: [categoryId], references: [id])
+
+  @@map("product")
+}
+
+// 积分流水表
+model PointsFlow {
+  id      Int            @id @default(autoincrement())
+  userId  String         @map("user_id")
+  user    User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  // 积分类型：收入/支出
+  type    PointsFlowType
+  // 积分变动数量（正数）
+  amount  Int
+  // 来源：分享好友/签到等
+  source  String
+  // 变动后余额
+  balance Int
+
+  createdAt DateTime @default(now()) @map("create_at") @db.DateTime(3)
+
+  // 索引：查用户流水必加
+  @@index([userId])
+  @@map("points_flow")
+}
+
+/// 用户订单主表
+model Order {
+  id         String @id @default(cuid())
+  outTradeNo String @unique @map("out_trade_no")
+
+  status OrderStatus
+
+  openid    String
+  userId    String? @map("user_id")
+  nickname  String
+  mobile    String
+  avatarUrl String? @map("avatar_url")
+
+  /// 订单总件数
+  totalCount    Int     @map("total_count")
+  /// 原价总金额（没打折前）
+  totalPrice    Decimal @map("total_price") @db.Decimal(10, 2)
+  /// 优惠/抵扣的钱（少收的钱）
+  deductAmount  Decimal @map("deduct_amount") @db.Decimal(10, 2)
+  /// 用户实际掏的钱
+  actualPayment Decimal @map("actual_payment") @db.Decimal(10, 2)
+  /// 抵扣的积分
+  usedScore     Int?    @map("used_score")
+
+  paymentMethod PaymentMethod? @map("payment_method")
+
+  remark String?
+
+  createdAt    DateTime  @default(now()) @map("created_at")
+  paidAt       DateTime? @map("paid_at")
+  shippedAt    DateTime? @map("shipped_at")
+  completedAt  DateTime? @map("completed_at")
+  cancelledAt  DateTime? @map("cancelled_at")
+  refundedAt   DateTime? @map("refunded_at")
+  cancelReason String?   @map("cancel_reason")
+  updatedAt    DateTime  @updatedAt @map("update_at")
+
+  // 关联
+  user     User?          @relation(fields: [userId], references: [id])
+  products OrderProduct[]
+  address  OrderAddress?
+
+  @@index([userId, status])
+  @@index([outTradeNo])
+  @@map("order")
+}
+
+/// 订单商品表中间表
+model OrderProduct {
+  id      String @id @default(cuid())
+  orderId String @map("order_id")
+
+  productId Int     @map("product_id")
+  name      String
+  price     Decimal @db.Decimal(10, 2)
+  quantity  Int
+  image     String?
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_product")
+}
+
+/// 订单地址表
+model OrderAddress {
+  id      String @id @default(cuid())
+  orderId String @unique @map("order_id")
+
+  name         String
+  mobile       String
+  province     String
+  city         String
+  county       String
+  postalCode   String? @map("postal_code")
+  nationalCode String? @map("national_code")
+  detail       String
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@map("order_address")
 }

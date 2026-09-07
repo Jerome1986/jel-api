@@ -4,7 +4,9 @@ import { ValidationPipe } from '@nestjs/common';
 import { ResponseInterceptor } from './common/interceptors/response.interceptor';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule)
+  // 全局统一前缀，所有接口前面自动加 /api
+  app.setGlobalPrefix('api')
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true, // 自动去除多余字段
@@ -14,6 +16,9 @@ async function bootstrap() {
   )
   // 统一返回
   app.useGlobalInterceptors(new ResponseInterceptor())
-  await app.listen(process.env.PORT ?? 3000);
+  console.log(process.env.PORT)
+  app.enableCors()
+
+  await app.listen(process.env.PORT ?? 3000)
 }
-bootstrap();  
+bootstrap()
